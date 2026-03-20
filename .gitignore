@@ -82,11 +82,11 @@ node_modules/
 out/
 
 # Local data
-data/audio/
-data/indices/
-data/raw/
-data/structured/
-model_cache/
+backend/data/audio/
+backend/data/indices/
+backend/data/raw/
+# backend/data/structured/
+backend/model_cache/
 
 # Ignore environment files
 .env
@@ -102,6 +102,7 @@ model_cache/
 frontend/.next/
 frontend/node_modules/
 frontend/out/
+frontend/tsconfig.tsbuildinfo
 
 # Ignore Python virtual environments
 venv/

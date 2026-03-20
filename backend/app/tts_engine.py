@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 import edge_tts
+from mutagen.mp3 import MP3
 
 logger = logging.getLogger(__name__)
 
@@ -86,16 +87,17 @@ class TTSEngine:
         """Calculate MD5 hash of text content"""
         return hashlib.md5(text.encode('utf-8')).hexdigest()
 
-    def _save_metadata(self, audio_path: Path, content_text: str) -> None:
-        """Save metadata (content hash, generation time) alongside audio file"""
+    def _save_metadata(self, audio_path: Path, content_text: str, word_timings: Optional[list] = None) -> None:
+        """Save metadata (content hash, generation time, word timings) alongside audio file"""
         metadata_path = audio_path.with_suffix('.meta.json')
         metadata = {
             'content_hash': self._hash_content(content_text),
-            'version': '1.0'
+            'version': '1.1',
+            'word_timings': word_timings or []
         }
         with open(metadata_path, 'w', encoding='utf-8') as f:
             json.dump(metadata, f)
-        logger.info(f"Saved metadata: {metadata_path}")
+        logger.info(f"Saved metadata: {metadata_path} ({len(word_timings or [])} words)")
 
     async def generate_chapter_audio(self, text: str, book_id: str, chapter_number: int,
                                       chapter_title: str = "", voice: Optional[str] = None) -> Path:
@@ -124,19 +126,35 @@ class TTSEngine:
             logger.info(f"Generating audio for '{book_id}' chapter {chapter_number} "
                         f"({len(cleaned)} chars, voice={active_voice})")
 
-            # Generate with edge-tts
+            # Generate with edge-tts and capture word boundaries
             communicate = edge_tts.Communicate(
                 cleaned,
                 active_voice,
                 rate=self.rate
             )
-            await communicate.save(str(output_path))
+            
+            word_timings = []
+            with open(output_path, "wb") as f:
+                async for event in communicate.stream():
+                    if event["type"] == "audio":
+                        f.write(event["data"])
+                    elif event["type"] == "WordBoundary":
+                        # offset and duration are in 100ns units
+                        word_timings.append({
+                            "word": event["text"],
+                            "start_time": event["offset"] / 10**7,
+                            "duration": event["duration"] / 10**7
+                        })
 
-            # Save metadata with content hash
-            self._save_metadata(output_path, text)
+            # If edge-tts didn't provide word boundaries, build fallback timings
+            if not word_timings:
+                word_timings = self._build_fallback_timings(output_path, cleaned)
+
+            # Save metadata with content hash and word timings
+            self._save_metadata(output_path, text, word_timings=word_timings)
 
             file_size = output_path.stat().st_size
-            logger.info(f"Audio generated: {output_path} ({file_size / 1024:.1f} KB)")
+            logger.info(f"Audio generated: {output_path} ({file_size / 1024:.1f} KB, {len(word_timings)} word timings)")
 
             return output_path
 
@@ -154,6 +172,9 @@ class TTSEngine:
 
     def _clean_text(self, text: str, chapter_title: str = "") -> str:
         """Clean raw book text for better TTS output"""
+        # Rejoin hyphenated words split across lines (e.g. "se-\nductive" -> "seductive")
+        text = re.sub(r'(\w)-\s*\n\s*(\w)', r'\1\2', text)
+
         # Remove standalone page numbers (e.g., "\n14\n" or "\n \n14")
         text = re.sub(r'\n\s*\d{1,3}\s*\n', '\n', text)
         text = re.sub(r'\n\s*\d{1,3}\s*$', '', text)
@@ -164,16 +185,59 @@ class TTSEngine:
 
         # Remove chapter header if it duplicates title at start
         if chapter_title:
-            # Remove numbered chapter headers like "1\n\n"IF YOU WANT...""
+            # Remove leading numbered chapter headers like "1\n\n..." or "3  HE WHO..."
             text = re.sub(r'^\d+\s*\n+', '', text)
+            # Also remove an all-caps repetition of title at the very start
+            escaped_title = re.escape(chapter_title)
+            text = re.sub(rf'^{escaped_title}\.?\s*', '', text, flags=re.IGNORECASE)
 
         text = text.strip()
 
-        # Add chapter title as intro for context
-        if chapter_title:
-            text = f"{chapter_title}.\n\n{text}"
+        # Do NOT prepend chapter_title — the content already has it.
+        # Previously this caused the title to be spoken twice.
 
         return text
+
+    def _build_fallback_timings(self, audio_path: Path, cleaned_text: str) -> list:
+        """Build proportional word timings from text and audio duration.
+        Used as fallback when edge-tts doesn't provide WordBoundary events."""
+        try:
+            audio = MP3(str(audio_path))
+            duration = audio.info.length
+        except Exception as e:
+            logger.warning(f"Could not read MP3 duration: {e}")
+            return []
+
+        if not duration or duration <= 0:
+            return []
+
+        # Split into words
+        import re as _re
+        words = _re.split(r'\s+', cleaned_text.strip())
+        words = [w for w in words if w]
+
+        if not words:
+            return []
+
+        # Weight by character length for proportional timing
+        total_chars = sum(len(w) for w in words)
+        if total_chars == 0:
+            return []
+
+        timings = []
+        cum_chars = 0
+        for word in words:
+            start_time = (cum_chars / total_chars) * duration
+            word_duration = (len(word) / total_chars) * duration
+            timings.append({
+                "word": word,
+                "start_time": round(start_time, 3),
+                "duration": round(word_duration, 3)
+            })
+            cum_chars += len(word)
+
+        logger.info(f"Built fallback word timings: {len(timings)} words over {duration:.1f}s")
+        return timings
 
     def get_all_status(self, book_id: str, total_chapters: int, voice: Optional[str] = None) -> Dict[int, str]:
         """Get generation status for all chapters of a book (file existence only, no content validation)"""
@@ -186,6 +250,20 @@ class TTSEngine:
             else:
                 status[ch] = "not_generated"
         return status
+
+    def get_word_timings(self, book_id: str, chapter_number: int, voice: Optional[str] = None) -> list:
+        """Get word timings from cached metadata"""
+        path = self.get_audio_path(book_id, chapter_number, voice)
+        metadata_path = path.with_suffix('.meta.json')
+        if not metadata_path.exists():
+            return []
+        try:
+            with open(metadata_path, 'r', encoding='utf-8') as f:
+                metadata = json.load(f)
+            return metadata.get('word_timings', [])
+        except Exception as e:
+            logger.warning(f"Error reading timings for {path}: {e}")
+            return []
 
     def delete_audio(self, book_id: str, chapter_number: int, voice: Optional[str] = None) -> bool:
         """Delete cached audio and metadata for a specific voice (or all voices if voice=None)"""

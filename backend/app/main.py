@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from .books_engine import BooksEngine
 from .tts_engine import TTSEngine
+from .chat_engine import ChatEngine
 
 load_dotenv()
 
@@ -120,16 +121,28 @@ class AudioGenerateResponse(BaseModel):
     chapter_number: int
     message: str
 
+class ChatRequest(BaseModel):
+    book_id: str
+    query: str
+    history: List[dict] = []
+    chapter_number: Optional[int] = None
+    current_time: Optional[float] = None
+    model_provider: Optional[str] = "openai"
+    model_name: Optional[str] = None
+
+import requests
+
 # =============================================================================
 # APP SETUP
 # =============================================================================
 
 books_engine: Optional[BooksEngine] = None
 tts_engine: Optional[TTSEngine] = None
+chat_engine: Optional[ChatEngine] = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global books_engine, tts_engine
+    global books_engine, tts_engine, chat_engine
 
     # Initialize Books Data Engine
     try:
@@ -142,6 +155,10 @@ async def lifespan(app: FastAPI):
     # Initialize TTS Engine
     tts_engine = TTSEngine(voice=TTS_VOICE, rate=TTS_RATE)
     logger.info(f"TTS Engine ready (voice: {TTS_VOICE}, rate: {TTS_RATE})")
+
+    # Initialize Chat Engine
+    global chat_engine
+    chat_engine = ChatEngine(books_engine=books_engine, tts_engine=tts_engine)
 
     yield
     logger.info("Shutting down")
@@ -213,6 +230,28 @@ async def get_chapter_content(book_id: str, chapter_number: int):
         raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} not found")
 
     return content
+
+@app.get("/api/books/{book_id}/chapters/{chapter_number}/text")
+async def get_chapter_text(book_id: str, chapter_number: int, voice: Optional[str] = Query(default=None)):
+    """Get plain text content and word timings of a chapter (for Read+Listen mode)"""
+    if not books_engine or not books_engine.ready:
+        raise HTTPException(status_code=503, detail="Service not ready")
+
+    text = books_engine.get_chapter_text(book_id, chapter_number)
+    if not text:
+        raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} not found")
+
+    title = books_engine.get_chapter_title(book_id, chapter_number) or ""
+    
+    # Get word timings if available
+    word_timings = tts_engine.get_word_timings(book_id, chapter_number, voice=voice)
+    
+    return {
+        "chapter_number": chapter_number,
+        "title": title,
+        "text": text,
+        "word_timings": word_timings
+    }
 
 # =============================================================================
 # AUDIO / TTS ENDPOINTS
@@ -287,14 +326,12 @@ async def get_chapter_audio(book_id: str, chapter_number: int,
     if book_id not in books_engine.books:
         raise HTTPException(status_code=404, detail=f"Book '{book_id}' not found")
 
-    audio_path = tts_engine.get_audio_path(book_id, chapter_number, voice)
+    text = books_engine.get_chapter_text(book_id, chapter_number)
+    if not text:
+        raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} has no content")
 
-    # Generate on demand if not cached
-    if not audio_path.exists() or audio_path.stat().st_size == 0:
-        text = books_engine.get_chapter_text(book_id, chapter_number)
-        if not text:
-            raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} has no content")
-
+    # Generate if not cached or if content has changed
+    if not tts_engine.is_generated(book_id, chapter_number, content_text=text, voice=voice):
         title = books_engine.get_chapter_title(book_id, chapter_number) or ""
         try:
             await tts_engine.generate_chapter_audio(text, book_id, chapter_number, title, voice=voice)
@@ -302,6 +339,7 @@ async def get_chapter_audio(book_id: str, chapter_number: int,
             logger.error(f"On-demand audio generation failed: {e}")
             raise HTTPException(status_code=500, detail=f"Audio generation failed: {str(e)}")
 
+    audio_path = tts_engine.get_audio_path(book_id, chapter_number, voice)
     return FileResponse(
         path=str(audio_path),
         media_type="audio/mpeg",
@@ -318,20 +356,20 @@ async def download_chapter_audio(book_id: str, chapter_number: int,
     if book_id not in books_engine.books:
         raise HTTPException(status_code=404, detail=f"Book '{book_id}' not found")
 
-    audio_path = tts_engine.get_audio_path(book_id, chapter_number, voice)
+    text = books_engine.get_chapter_text(book_id, chapter_number)
+    if not text:
+        raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} has no content")
 
-    # Generate on demand if not cached
-    if not audio_path.exists() or audio_path.stat().st_size == 0:
-        text = books_engine.get_chapter_text(book_id, chapter_number)
-        if not text:
-            raise HTTPException(status_code=404, detail=f"Chapter {chapter_number} has no content")
-
+    # Generate if not cached or if content has changed
+    if not tts_engine.is_generated(book_id, chapter_number, content_text=text, voice=voice):
         title = books_engine.get_chapter_title(book_id, chapter_number) or ""
         try:
             await tts_engine.generate_chapter_audio(text, book_id, chapter_number, title, voice=voice)
         except Exception as e:
             logger.error(f"On-demand audio generation failed: {e}")
             raise HTTPException(status_code=500, detail=f"Audio generation failed: {str(e)}")
+
+    audio_path = tts_engine.get_audio_path(book_id, chapter_number, voice)
 
     # Get a nice filename from the chapter title
     ch_title = books_engine.get_chapter_title(book_id, chapter_number) or f"Chapter {chapter_number}"
@@ -375,6 +413,42 @@ async def generate_all_audio(book_id: str):
             results.append({"chapter": ch_num, "status": f"error: {str(e)}"})
 
     return {"book_id": book_id, "results": results}
+
+# =============================================================================
+# CHAT ENDPOINTS
+# =============================================================================
+
+@app.post("/api/chat")
+async def chat_with_book(request: ChatRequest):
+    if not chat_engine:
+        raise HTTPException(status_code=500, detail="Chat engine is not initialized")
+    
+    response_text = chat_engine.chat(
+        book_id=request.book_id,
+        query=request.query,
+        history=request.history,
+        chapter_number=request.chapter_number,
+        current_time=request.current_time,
+        model_provider=request.model_provider,
+        model_name=request.model_name
+    )
+    
+    return {"reply": response_text}
+
+@app.get("/api/chat/ollama/models")
+def get_ollama_models():
+    """Proxy request to remote Ollama server to avoid CORS issues on frontend."""
+    import os
+    ollama_base = os.getenv("OLLAMA_BASE_URL", "http://154.57.211.128:11434").rstrip('/')
+    try:
+        resp = requests.get(f"{ollama_base}/api/tags", timeout=5.0)
+        resp.raise_for_status()
+        data = resp.json()
+        models = [m["name"] for m in data.get("models", [])]
+        return {"models": models}
+    except Exception as e:
+        logger.error(f"Failed to fetch Ollama models: {e}")
+        return {"models": []}
 
 # =============================================================================
 # RUN
