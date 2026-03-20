@@ -1,0 +1,114 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# pipenv
+Pipfile.lock
+
+# poetry
+poetry.lock
+
+# mypy
+.mypy_cache/
+.dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Node
+node_modules/
+*.log
+
+# Next.js
+.next/
+
+# Build output
+out/
+
+# Local data
+backend/data/audio/
+backend/data/indices/
+backend/data/raw/
+backend/data/structured/
+backend/model_cache/
+
+# Ignore environment files
+.env
+.env.*
+
+# Ignore backup files
+*.bak
+
+# Ignore logs
+*.log
+
+# Ignore frontend build artifacts
+frontend/.next/
+frontend/node_modules/
+frontend/out/
+
+# Ignore Python virtual environments
+venv/
+backend/venv/
+
+# Ignore test output
+*.txt
+
+# Ignore scripts output
+scripts/*.txt
