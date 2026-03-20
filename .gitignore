@@ -82,11 +82,11 @@ node_modules/
 out/
 
 # Local data
-backend/data/audio/
-backend/data/indices/
-backend/data/raw/
-backend/data/structured/
-backend/model_cache/
+data/audio/
+data/indices/
+data/raw/
+data/structured/
+model_cache/
 
 # Ignore environment files
 .env

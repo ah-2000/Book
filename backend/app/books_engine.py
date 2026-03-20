@@ -9,8 +9,7 @@ from typing import List, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-BOOKS_STRUCTURED_DIR = Path("data/structured/books")
-
+BOOKS_STRUCTURED_DIR = Path(__file__).parent.parent.parent / "data/structured/books"
 
 class BookInfo:
     """Book metadata"""

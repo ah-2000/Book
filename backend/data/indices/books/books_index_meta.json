@@ -1,0 +1,24 @@
+{
+  "total_books": 1,
+  "books": [
+    {
+      "book_id": "how-to-win-friends",
+      "title": "How to Win Friends and Influence People",
+      "author": "Dale Carnegie",
+      "description": "A timeless bestseller on human relations and influence by Dale Carnegie. Learn the fundamental techniques in handling people, ways to make people like you, how to win people to your way of thinking, and how to change people without arousing resentment.",
+      "total_parts": 4,
+      "total_chapters": 30,
+      "eight_things": [
+        "Get out of a mental rut, think new thoughts, acquire new visions, discover new ambitions.",
+        "Make friends quickly and easily.",
+        "Increase your popularity.",
+        "Win people to your way of thinking.",
+        "Increase your influence, your prestige, your ability to get things done.",
+        "Handle complaints, avoid arguments, keep your human contacts smooth and pleasant.",
+        "Become a better speaker, a more entertaining conversationalist.",
+        "Arouse enthusiasm among your associates."
+      ],
+      "index_path": "..\\..\\data\\indices\\books\\enhanced_faiss_index_how-to-win-friends"
+    }
+  ]
+}

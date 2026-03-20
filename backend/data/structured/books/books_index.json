@@ -1,0 +1,29 @@
+{
+  "total_books": 3,
+  "books": [
+    {
+      "book_id": "how-to-win-friends",
+      "title": "How to Win Friends and Influence People",
+      "author": "Dale Carnegie",
+      "description": "A timeless bestseller on human relations and influence. Learn the fundamental techniques in handling people, ways to make people like you, how to win people to your way of thinking, and how to change people without arousing resentment.",
+      "total_chapters": 23,
+      "file": "how-to-win-friends_structured.json"
+    },
+    {
+      "book_id": "art-of-seduction",
+      "title": "The Art of Seduction",
+      "author": "Robert Greene",
+      "description": "A comprehensive guide to the art of seduction by Robert Greene. Explores the nine types of seducers, the anti-seducer, eighteen types of victims, and a detailed 24-step seduction process across four phases.",
+      "total_chapters": 39,
+      "file": "art-of-seduction_structured.json"
+    },
+    {
+      "book_id": "48-laws-of-power",
+      "title": "The 48 Laws of Power",
+      "author": "Robert Greene",
+      "description": "A comprehensive guide to power by Robert Greene. Drawing on the philosophies of Machiavelli, Sun Tzu, and Carl Von Clausewitz, this amoral, cunning, and instructive book synthesizes the wisdom of the most illustrious strategists in history into 48 clear laws of power.",
+      "total_chapters": 48,
+      "file": "48-laws-of-power_structured.json"
+    }
+  ]
+}
